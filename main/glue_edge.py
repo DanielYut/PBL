@@ -154,7 +154,7 @@ DISPLAY_SCALE = 0.5         # 監控視窗縮放 (1280x720 → 640x360)；只影
 DISPLAY_ROTATE_180 = True   # 相機畫面跟實際看到的上下左右相反 → 轉 180° 顯示 (只影響顯示，不影響計算)
 
 # --- ArUco 定位 (畫之前先讓筆尖到 4 個角的 Marker 中心，確認位置準不準) ---
-Z_PAPER = 440.04# 筆尖碰到「白板板面」時的 Z (2026-11-16 示教器實測；換板子要重量)
+Z_PAPER = 473.00# 筆尖碰到「白板板面」時的 Z (2026-11-16 示教器實測；換板子要重量)
                         # ※ 高度只用這裡 (或 Z_DRAW) 的值，校正不會改 Z
 ARUCO_HOVER_MM = 10.0   # 停在 Marker 上方幾 mm
 ARUCO_DICT = cv2.aruco.DICT_5X5_50
@@ -177,7 +177,7 @@ BG_PATH = os.path.join(DATA_DIR, "background.png")
 REG_POSE, REG_DONE = 0x00F0, 0x031F
 REG_SPEED, REG_TARGET, REG_CMD, REG_IO = 0x0324, 0x0330, 0x0300, 0x02FE
 CMD_MOVP, CMD_MOVL = 301, 302
-GRIP_CLOSE, GRIP_OPEN = 128, 64   # 夾爪 DO (寫到 REG_IO)。這台手臂實測：128 = 夾緊、64 = 打開 (舊手臂相反)
+GRIP_CLOSE, GRIP_OPEN = 64, 128   # 夾爪 DO (寫到 REG_IO)：64 = 夾緊、128 = 打開 (原本的手臂)；臨時手臂相反 (128 / 64)
 
 
 class Arm:
