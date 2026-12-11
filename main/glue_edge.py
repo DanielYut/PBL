@@ -64,9 +64,11 @@ RX_HOME, RY_HOME, RZ_HOME = -179.260, 1.185, -105.234
 # --- 高度 (TCP 的 Z) ---
 Z_DRAW = None           # 筆尖剛好碰到要畫的表面時的 Z。None = 自動用 Z_PAPER + OBJ_HEIGHT_MM
                         # (想直接指定就填數字，例如用示教器量到的物體頂面 Z)
-PEN_PRESS_MM = 0       # 筆尖剛好碰到表面，不再往下壓 (要壓的話填正數 mm)
+PEN_PRESS_MM = 2       # 筆尖剛好碰到表面，不再往下壓 (要壓的話填正數 mm)
 Z_LIFT = 15.0           # 抬筆高度 (畫之前/之後停在表面上方幾 mm)
-Z_TRAVEL = 560.000      # 從 Home 過去 / 回來的安全高度
+Z_TRAVEL = 590.000      # 從 Home 過去 / 回來的安全高度
+Z_TRAVEL_MARGIN = 5.0   # 工件太高 (最高塗膠 Z + 抬筆 > Z_TRAVEL) → 這次自動提高移動高度，再多留這麼多 mm
+Z_TRAVEL_MAX = None     # 自動提高的上限 (None = Home 的高度 Z_HOME)；超過才真的擋下
 Z_MIN = 395.0           # 安全下限，低於這個高度不准移動
 
 SPEED_FAST = 40
@@ -87,7 +89,7 @@ SIDE_WALL_FIX = True        # 工件不在相機正下方時，輪廓會多包�
 SIDE_WALL_MIN_PX = 1.0      # 最寬的側面小於幾 px (640x480 基準) 就不處理 (工件在正下方附近)
 SIDE_WALL_DEPTH_RATIO = 0.2  # 要拿掉的那條要比頂面深「高度 × 這個比例」以上才算側面，否則不動
 DRAW_OFFSET_PX = 0.0    # 路徑往外 (+) / 往內 (-) 偏幾 px (在影像上沿邊緣法線移，每個邊都一樣)。-2 = 每邊內縮 2 px；0 = 不內縮
-DRAW_OFFSET_MM = 0.0    # 另外再偏幾 mm (在手臂座標沿法線移)，跟上面的 px 會相加。0 = 不用
+DRAW_OFFSET_MM = 0    # 另外再偏幾 mm (在手臂座標沿法線移)，跟上面的 px 會相加。0 = 不用
 
 # --- 路徑方式 ---
 PATH_MODE = "auto"          # "auto"  : 自動 (建議)。有深度 → 俯視高度圖 (下面「3D 外框」)：
@@ -117,6 +119,7 @@ RIM_MIN_H_MM = 2.0          # 比板面高幾 mm 以上才算工件 (濾掉板�
 RIM_ERODE_PX = 1.0          # 工件遮罩先往內縮幾 px 再取深度 (640x480 基準；剪影邊緣的深度會混到板面)
 RIM_SMOOTH_MM = 6.0         # 高度沿路徑做中位數平滑的範圍 (mm)，去掉單點跳動
 RIM_XY_SMOOTH_MM = 3.0      # 外框 XY 沿路徑平均的範圍 (mm)，去掉方格鋸齒
+HMAP_DEPTH_MEDIAN = 5       # 建高度圖前，深度先做幾 x 幾的中值濾波 (去單點尖刺，3 或 5；0 = 不做)
 RIM_EDGE_COMP_MM = None     # 外框往外補幾 mm (None = 自動：遮罩內縮量 + RIM_EDGE_CELL_FRAC 格)
 RIM_EDGE_CELL_FRAC = 0.0    # 自動補償再加幾格 (合成測試：0 最準，楔形塊 89.5x50.5 / 真 90x50、圓 D60.1 / 真 60)
 RIM_STEP_MM = 2.0           # 沿邊框每隔幾 mm 取一點，再合併成最少段數
@@ -154,7 +157,7 @@ DISPLAY_SCALE = 0.5         # 監控視窗縮放 (1280x720 → 640x360)；只影
 DISPLAY_ROTATE_180 = True   # 相機畫面跟實際看到的上下左右相反 → 轉 180° 顯示 (只影響顯示，不影響計算)
 
 # --- ArUco 定位 (畫之前先讓筆尖到 4 個角的 Marker 中心，確認位置準不準) ---
-Z_PAPER = 473.00        # 筆尖碰到「白板板面」時的 Z (換筆尖後示教器實測；換板子 / 筆要重量)
+Z_PAPER = 474.864        # 筆尖碰到「白板板面」時的 Z (換筆尖後示教器實測；換板子 / 筆要重量)
                         # ※ 高度只用這裡 (或 Z_DRAW) 的值，校正不會改 Z
 ARUCO_HOVER_MM = 10.0   # 停在 Marker 上方幾 mm
 ARUCO_DICT = cv2.aruco.DICT_5X5_50
@@ -294,13 +297,30 @@ CALIB_PATH = os.path.join(DATA_DIR, "aruco_xy_calib.json")   # 新 Marker 的 XY
 # 改解析度後：校正 (aruco_xy_calib.json 的像素座標) 要重做、底圖要重拍 (程式啟動時會提示)。
 # 程式裡以 px 為單位的參數都是用 640x480 調的，開相機時會依焦距 fx 自動等比例放大 (見 apply_px_scale)
 CAM_W, CAM_H = 1280, 720         # 彩色
-DEPTH_W, DEPTH_H = 848, 480      # 深度 (848x480 是 D435 深度最準的解析度；會對齊到彩色，所以深度圖 = 彩色大小)
+DEPTH_W, DEPTH_H = 848,480        # 深度 (848x480 是 D435 深度最準的解析度；會對齊到彩色，所以深度圖 = 彩色大小)
 FX_REF = 615.0                   # 640x480 彩色的焦距 fx (px)，px 參數就是在這個解析度下調的
 PX_SCALE = 1.0                   # 目前 fx / FX_REF，開相機後設定
 
 # 高度視差：物體頂面比紙面高、離相機近，看起來會往外擴。以相機正下方為中心縮回。
 CAM_CENTER_PX = (318.7, 246.8)   # 相機光軸在畫面上的位置 (開相機後由內參 ppx, ppy 覆蓋)
-CAM_HEIGHT_MM = 445.0            # 相機到紙面距離 (由 Marker 大小估算)
+CAM_HEIGHT_MM = 445.0            # 相機到紙面距離 (由 Marker 大小估算；AUTO_CAM_HEIGHT 時會用深度量到的值蓋掉)
+AUTO_CAM_HEIGHT = True           # True = 用深度量：板面平面在光軸中心的深度 = 相機到板面距離
+                                 # (工件越高、離畫面中心越遠，這個值不準 → XY 偏越多)
+_CAM_H_PRINTED = None            # 上次印出的相機高度 (變動大才再印)
+
+
+def update_cam_height(plane, locked=False):
+    """用板面平面更新 CAM_HEIGHT_MM。鎖定 (多張中位數的深度) 時直接用；預覽時慢慢跟 (去單張雜訊)"""
+    global CAM_HEIGHT_MM, _CAM_H_PRINTED
+    if not AUTO_CAM_HEIGHT:
+        return
+    d = float(plane(CAM_CENTER_PX[0], CAM_CENTER_PX[1]))
+    if not 250.0 < d < 900.0:
+        return
+    CAM_HEIGHT_MM = d if (locked or _CAM_H_PRINTED is None) else 0.8 * CAM_HEIGHT_MM + 0.2 * d
+    if _CAM_H_PRINTED is None or abs(CAM_HEIGHT_MM - _CAM_H_PRINTED) > 2.0:
+        print(f"  📷 相機到板面 {CAM_HEIGHT_MM:.1f} mm (深度量的，用來修正高的點的透視)")
+        _CAM_H_PRINTED = CAM_HEIGHT_MM
 
 
 def pixel_to_arm(u, v, height_mm=0.0):
@@ -706,7 +726,7 @@ def check_background(bg, frame):
         print(f"  底圖位置檢查 OK (Marker 位移 {shift:.1f} px)")
 
 
-def capture_background(pipeline, old_bg=None, n=15):
+def capture_background(pipeline, old_bg=None, n=1):
     acc = sum(grab(pipeline).astype(np.float32) for _ in range(n))
     bg = (acc / n).astype(np.uint8)
     # 防呆：用顏色模式看板子上還有沒有東西 (底圖拍到物體 → 之後那個位置永遠被當成物體)
@@ -1034,6 +1054,7 @@ def heightmap_outline(cnt, shape):
     if plane is None:
         LAST_RIM = {"error": "量不到周圍板面"}
         return None
+    update_cam_height(plane, locked=LOCKED_DEPTH is not None)   # 下面的視差修正要用
 
     # 1. 工件範圍內的像素 → 高度 → 手臂 XY
     fill = np.zeros(shape[:2], np.uint8)
@@ -1047,7 +1068,14 @@ def heightmap_outline(cnt, shape):
     if ratio < RIM_MIN_VALID:
         LAST_RIM = {"error": f"工件深度只量到 {ratio:.0%} (反光 / 黑色？)", "valid": ratio}
         return None
-    hh = plane(us.astype(float), vs.astype(float)) - depth[vs, us]
+    dsrc = depth
+    if HMAP_DEPTH_MEDIAN >= 3:
+        # 去掉單點的深度尖刺：高度圖每格取「最高」，沒去尖刺的話雜訊會讓高度偏高 (量不到的 0 不參與)
+        k = int(HMAP_DEPTH_MEDIAN) | 1
+        dn = np.where(depth > 0, depth, np.nan)
+        med = cv2.medianBlur(np.nan_to_num(dn, nan=0.0).astype(np.float32), min(k, 5))
+        dsrc = np.where((depth > 0) & (med > 0), med, depth)
+    hh = plane(us.astype(float), vs.astype(float)) - dsrc[vs, us]
     ok = (hh > RIM_MIN_H_MM) & (hh < HEIGHT_MAX_MM)
     us, vs, hh = us[ok], vs[ok], hh[ok]
     if len(us) < 50:
@@ -1090,6 +1118,140 @@ def heightmap_outline(cnt, shape):
     LAST_HMAP = {"hmap": hmap, "occ": occ, "x0": x0, "y0": y0, "g": g, "outline": xy, "h": h,
                  "verts": None}                   # 2-1 幾何量測用
     return xy, h, ratio
+
+
+PATH_H_RADIUS_MM = 2.0      # 沒有內側邊緣 (實心工件) 時：路徑每一點的高度 = 高度圖上附近幾 mm 內工件格子的中位數
+# 邊框掃描 (空心工件：托盤、零件盒，中間低、四周一圈邊框)：
+#   從外框 (最外圍) 沿法線往內掃，遇到明顯的高度落差 (邊框內壁) = 內側邊緣，
+#   外緣 ~ 內側邊緣之間的高度取平均 = 這一點的塗膠高度。一直沒遇到落差 (實心工件) → 用上面的中位數
+RIM_SCAN = True             # False = 不掃，全部用 PATH_H_RADIUS_MM 中位數
+RIM_SCAN_MAX_MM = 15.0      # 最多往內掃幾 mm (要比邊框寬)
+RIM_SCAN_STEP_MM = 0.5      # 每幾 mm 讀一次高度
+RIM_DROP_MM = 3.0           # 「明顯落差」：在 RIM_DROP_WIN_MM 內掉超過這麼多 mm
+RIM_DROP_WIN_MM = 3.0       #   (= 斜率 > 1：緩的斜面 (例如楔形塊) 不會被當成落差)
+RIM_BAND_STAT = "mean"      # 外緣 ~ 內側邊緣之間怎麼取：mean 平均 / median 中位數 / max 最高
+RIM_MIN_FOUND = 0.5         # 至少這麼多比例的點找到內側邊緣 → 當邊框類工件，沒找到的點用前後內插
+RIM_OUTLIER_MM = 4.0        # 邊框類工件：比沿路徑前後 RIM_OUTLIER_WIN_MM 的中位數低超過這麼多 → 當量錯 (深度破洞 / 反光)，
+RIM_OUTLIER_WIN_MM = 30.0   #   用前後正常的點內插。0 = 不做
+
+
+def rim_scan(loop, xy_out):
+    """
+    路徑每一點：找最近的外框點 (最外圍)，沿法線往內每 RIM_SCAN_STEP_MM 讀高度圖，
+    第一次出現「RIM_DROP_WIN_MM 內掉超過 RIM_DROP_MM」的地方 = 內側邊緣 (落差開始的位置)，
+    外緣 ~ 內側邊緣之間的高度依 RIM_BAND_STAT 取一個值。
+    回傳 (高度, 內側邊緣離外緣幾 mm)；沒找到落差的點是 nan
+    """
+    hm, g = LAST_HMAP["hmap"], LAST_HMAP["g"]
+    x0, y0 = LAST_HMAP["x0"], LAST_HMAP["y0"]
+    inward = -normals_closed(xy_out)
+    j_near = np.argmin(((loop[:, None, :] - xy_out[None, :, :]) ** 2).sum(axis=2), axis=1)
+    ds = np.arange(0.0, RIM_SCAN_MAX_MM + 1e-9, RIM_SCAN_STEP_MM)
+    lag = max(1, int(round(RIM_DROP_WIN_MM / RIM_SCAN_STEP_MM)))
+    stat = {"median": np.median, "max": np.max}.get(RIM_BAND_STAT, np.mean)
+    hs = np.full(len(loop), np.nan)
+    widths = np.full(len(loop), np.nan)
+    for i, j in enumerate(j_near):
+        q = xy_out[j][None, :] + ds[:, None] * inward[j][None, :]
+        cols = ((q[:, 0] - x0) / g).astype(int)
+        rows = ((q[:, 1] - y0) / g).astype(int)
+        ok = (rows >= 0) & (rows < hm.shape[0]) & (cols >= 0) & (cols < hm.shape[1])
+        prof = np.full(len(ds), np.nan)
+        prof[ok] = hm[rows[ok], cols[ok]]
+        prof[prof <= 0] = np.nan                                   # 不是工件的格子
+        for k in range(lag, len(ds)):
+            a, b = prof[k - lag], prof[k]
+            if np.isfinite(a) and np.isfinite(b) and b < a - RIM_DROP_MM:
+                # 內側邊緣 = 這段落差裡「最後一個還在邊框頂上」的點 (跟落差起點差不到 1 mm)
+                seg = prof[k - lag:k + 1]
+                top = np.where(np.isfinite(seg) & (seg >= a - 1.0))[0]
+                k_in = k - lag + (int(top[-1]) if len(top) else 0)
+                band = prof[:k_in + 1]
+                band = band[np.isfinite(band)]
+                if len(band) >= 2:
+                    hs[i] = float(stat(band))
+                    widths[i] = ds[k_in]
+                break
+    return hs, widths
+
+
+def path_heights(loop, xy_out, h_out):
+    """
+    路徑每一點的表面高度：
+      1. RIM_SCAN：從外框往內掃，找到內側邊緣 (明顯落差) 的點 → 外緣 ~ 內側邊緣之間的平均
+      2. 其他點 (實心工件、沒落差)：高度圖上這點附近 PATH_H_RADIUS_MM 內工件格子的中位數
+      3. 附近沒有工件格子 (路徑往外擴到工件外) → 最近的外框高度
+    最後沿路徑做中位數平滑 (RIM_SMOOTH_MM)
+    """
+    near = h_out[np.argmin(((loop[:, None, :] - xy_out[None, :, :]) ** 2).sum(axis=2), axis=1)]
+    if not LAST_HMAP:
+        return near
+    hm, g = LAST_HMAP["hmap"], LAST_HMAP["g"]
+    x0, y0 = LAST_HMAP["x0"], LAST_HMAP["y0"]
+    r = max(1, int(round(PATH_H_RADIUS_MM / g)))
+    h = near.copy()
+    for i, (x, y) in enumerate(loop):
+        c, rr = int((x - x0) / g), int((y - y0) / g)
+        win = hm[max(rr - r, 0):rr + r + 1, max(c - r, 0):c + r + 1]
+        vals = win[win > 0]
+        if len(vals) >= 3:
+            h[i] = float(np.median(vals))
+    LAST_HMAP["rim_found"], LAST_HMAP["rim_width"] = 0.0, None
+    closed = np.linalg.norm(loop[0] - loop[-1]) < 1e-6               # 封閉路徑：頭尾接起來
+    if RIM_SCAN:
+        hs, widths = rim_scan(loop, xy_out)
+        found = np.isfinite(hs)
+        h[found] = hs[found]
+        LAST_HMAP["rim_found"] = float(found.mean())
+        LAST_HMAP["rim_width"] = float(np.median(widths[found])) if found.any() else None
+        if found.mean() >= RIM_MIN_FOUND and not found.all():
+            # 大部分點都有內側邊緣 = 邊框類工件：少數沒找到的點 (深度破洞、落差太緩) 用前後找到的點沿路徑內插，
+            # 不要退回附近中位數 (會混到盒底而量太低)
+            n = len(h) - (1 if closed else 0)
+            idx = np.arange(n)
+            fi = idx[found[:n]]
+            if closed:
+                h[:n] = np.interp(idx, np.concatenate([fi - n, fi, fi + n]), np.tile(h[fi], 3))
+                h[-1] = h[0]
+            else:
+                h[:n] = np.interp(idx, fi, h[fi])
+        if found.mean() >= RIM_MIN_FOUND and RIM_OUTLIER_MM > 0:
+            h = reject_low_outliers(h, closed)
+    core = h[:-1] if closed else h
+    w = max(1, int(round(RIM_SMOOTH_MM / RIM_STEP_MM / 2)))
+    if len(core) > 2 * w + 1:
+        ext = np.concatenate([core[-w:], core, core[:w]])
+        core = np.median(np.lib.stride_tricks.sliding_window_view(ext, 2 * w + 1), axis=1)
+    return np.concatenate([core, core[:1]]) if closed else core
+
+
+def reject_low_outliers(h, closed):
+    """
+    邊框類工件：某一小段的深度破洞 / 反光 → 那幾點的高度掉到盒底附近。
+    比沿路徑前後 RIM_OUTLIER_WIN_MM 的中位數低超過 RIM_OUTLIER_MM 的點 → 當量錯，用前後正常的點內插
+    (只拒絕「太低」：深度模糊只會讓薄邊框量低，不會量高)
+    """
+    n = len(h) - (1 if closed else 0)
+    core = h[:n].copy()
+    w = max(2, int(round(RIM_OUTLIER_WIN_MM / RIM_STEP_MM / 2)))
+    if n <= 2 * w + 1:
+        return h
+    ext = np.concatenate([core[-w:], core, core[:w]]) if closed else np.pad(core, w, mode="edge")
+    ref = np.median(np.lib.stride_tricks.sliding_window_view(ext, 2 * w + 1), axis=1)
+    bad = core < ref - RIM_OUTLIER_MM
+    if bad.any() and not bad.all():
+        LAST_HMAP["rim_outliers"] = int(bad.sum())
+        idx = np.arange(n)
+        gi = idx[~bad]
+        if closed:
+            core = np.interp(idx, np.concatenate([gi - n, gi, gi + n]), np.tile(core[gi], 3))
+        else:
+            core = np.interp(idx, gi, core[gi])
+    out = h.copy()
+    out[:n] = core
+    if closed:
+        out[-1] = out[0]
+    return out
 
 
 def _loop_resample(pts, step):
@@ -1155,12 +1317,11 @@ def make_path_3d(cnt, shape):
         loop = _loop_resample(np.vstack([cur, cur[:1]]), RIM_STEP_MM)
         LAST_PATH_MODE = "edge"
 
-    # 高度：最近的外框點
-    d2 = ((loop[:, None, :] - xy[None, :, :]) ** 2).sum(axis=2)
-    h = h_out[np.argmin(d2, axis=1)]
-    spread = float(np.percentile(h_out, 95) - np.percentile(h_out, 5))
+    # 高度：在「實際下筆的位置」讀高度圖 (路徑內縮時，內縮後的位置可能比外框低 / 高)
+    h = path_heights(loop, xy, h_out)
+    spread = float(np.percentile(h, 95) - np.percentile(h, 5))
     flat = spread < FLAT_TOL_MM
-    hmed = float(np.median(h_out))
+    hmed = float(np.median(h))
     if DRAW_SURFACE != "top":
         h = np.zeros_like(h)
     elif flat:
@@ -1315,6 +1476,22 @@ def run_glue_segments(arm, pts, z, tol=1.0, timeout=30.0, on_tick=None):
     return st
 
 
+def travel_z(zs):
+    """
+    這條路徑的移動高度：平常用 Z_TRAVEL；最高塗膠 Z + 抬筆 超過它 (工件太高) → 自動提高到
+    最高塗膠 Z + Z_LIFT + Z_TRAVEL_MARGIN。超過上限 (Z_TRAVEL_MAX，預設 Home 高度) 才擋下
+    """
+    need = max(zs) + Z_LIFT + Z_TRAVEL_MARGIN
+    if need <= Z_TRAVEL:
+        return Z_TRAVEL
+    limit = Z_TRAVEL_MAX if Z_TRAVEL_MAX is not None else Z_HOME
+    if need > limit:
+        raise ValueError(f"工件太高：最高塗膠 Z {max(zs):.1f} + 抬筆 {Z_LIFT} + 餘量 {Z_TRAVEL_MARGIN} = {need:.1f}，"
+                         f"超過移動高度上限 {limit:.1f} (Z_TRAVEL_MAX / Home)")
+    print(f"  ⬆ 工件比較高：這次移動高度自動從 Z_TRAVEL {Z_TRAVEL:.0f} 提高到 {need:.1f}")
+    return need
+
+
 def path_z(pts, lift=0.0):
     """
     每個路徑點的塗膠 Z (TCP)。點是 (x, y) → 全部用 draw_z()；點是 (x, y, 表面高度) (rim 模式) → 各自的 Z
@@ -1336,10 +1513,8 @@ def build_rl_points(pts, z_draw, z_up):
     xe, ye = pts[-1][:2]
     z_up0 = z_up if not isinstance(z_draw, (list, tuple, np.ndarray)) else zs[0] + Z_LIFT
     z_upe = z_up if not isinstance(z_draw, (list, tuple, np.ndarray)) else zs[-1] + Z_LIFT
-    if max(zs) + Z_LIFT > Z_TRAVEL:
-        raise ValueError(f"最高塗膠 Z {max(zs):.1f} + 抬筆 {Z_LIFT} 超過移動高度 Z_TRAVEL={Z_TRAVEL}，"
-                         "工件太高：請調高 Z_TRAVEL")
-    out = [(x0, y0, Z_TRAVEL, RL_SPEED_TRAVEL, rl_path.KIND_MOVP, 0),
+    zt = travel_z(zs)
+    out = [(x0, y0, zt, RL_SPEED_TRAVEL, rl_path.KIND_MOVP, 0),
            (x0, y0, z_up0, RL_SPEED_TRAVEL, rl_path.KIND_MOVL, 0),
            (x0, y0, zs[0], RL_SPEED_GLUE, rl_path.KIND_MOVL, 0)]           # 下筆，到位才開始畫
     n = len(pts)
@@ -1355,7 +1530,7 @@ def build_rl_points(pts, z_draw, z_up):
                 ovl = 0.0
         out.append((pts[i][0], pts[i][1], zs[i], RL_SPEED_GLUE, rl_path.KIND_MOVL, ovl))
     out += [(xe, ye, z_upe, RL_SPEED_GLUE, rl_path.KIND_MOVL, 0),
-            (xe, ye, Z_TRAVEL, RL_SPEED_TRAVEL, rl_path.KIND_MOVL, 0)]
+            (xe, ye, zt, RL_SPEED_TRAVEL, rl_path.KIND_MOVL, 0)]
     for p in out:
         if p[2] < Z_MIN:
             raise ValueError(f"Z={p[2]:.2f} 低於安全下限 Z_MIN={Z_MIN}")
@@ -1403,12 +1578,11 @@ def _draw_path(arm, pts, lift, track):
                 break
     x0, y0 = pts[0][:2]
     n = len(pts) - 1
-    if max(zs) + Z_LIFT > Z_TRAVEL:
-        raise ValueError(f"最高塗膠 Z {max(zs):.1f} + 抬筆 {Z_LIFT} 超過 Z_TRAVEL={Z_TRAVEL}，請調高 Z_TRAVEL")
+    zt = travel_z(zs)
     if min(zs) < Z_MIN:
         raise ValueError(f"Z={min(zs):.2f} 低於安全下限 Z_MIN={Z_MIN}")
     print(f"🧴 開始{tag}：{n} 小段，總長 {path_length(pts):.0f} mm")
-    arm.move(x0, y0, Z_TRAVEL)
+    arm.move(x0, y0, zt)
     arm.move(x0, y0, zs[0] + Z_LIFT)
     arm.move(x0, y0, zs[0], speed=SPEED_GLUE)                  # 下筆
     t0 = time.time()
@@ -1420,7 +1594,7 @@ def _draw_path(arm, pts, lift, track):
               + ("  → 控制器不吃提前送點，已自動關閉；可以把 GLUE_EARLY_MM 設 0" if st.get("auto_off") else ""))
     xe, ye = pts[-1][:2]
     arm.move(xe, ye, zs[-1] + Z_LIFT, speed=SPEED_GLUE)        # 抬筆 (在終點原地抬起)
-    arm.move(xe, ye, Z_TRAVEL)
+    arm.move(xe, ye, zt)
 
 
 ARUCO_EXCLUDE_PAD_PX = 15   # Marker 外框再往外多排除幾 px (白邊 + 偵測誤差)
@@ -2860,6 +3034,96 @@ def render(frame, cnts, sel, path_px, click, status, path_h=None):
     return out
 
 
+# ---------- 塗膠前：路徑上的最高 / 最低 / 平均高度點 ----------
+LAST_HMARKS = None          # 這次鎖定的路徑的三個點 (追蹤畫面也會標)
+HMARK_STYLE = {"max": ((255, 0, 255), "MAX"), "min": ((255, 255, 0), "MIN"), "avg": ((0, 140, 255), "AVG")}   # BGR：洋紅 / 青 / 橘 (紅 = 筆尖、綠 = 起點、黃 = 軌跡，不要撞色)
+
+
+def height_markers(path_arm, step=1.0):
+    """
+    路徑上的最高點、最低點、最接近平均高度的點 (沿路徑每 step mm 取樣，平均是依長度加權)。
+    頭尾重疊段不重複算。回傳 {"max"/"min"/"avg": (x, y, 表面高度, 塗膠 Z)} 和平均高度；路徑沒有高度回傳 (None, None)
+    """
+    if not path_arm or len(path_arm[0]) < 3:
+        return None, None
+    P = np.array(path_arm, float)
+    seg = np.linalg.norm(np.diff(P[:, :2], axis=0), axis=1)
+    s = np.concatenate([[0.0], np.cumsum(seg)])
+    end = max(s[-1] - min(GLUE_OVERLAP_MM, s[-1] * 0.5), step)
+    ss = np.arange(0.0, end, step)
+    X, Y, Hh = (np.interp(ss, s, P[:, k]) for k in range(3))
+    mean_h = float(Hh.mean())
+    idx = {"max": int(np.argmax(Hh)), "min": int(np.argmin(Hh)), "avg": int(np.argmin(np.abs(Hh - mean_h)))}
+    out = {}
+    for k, i in idx.items():
+        z = path_z([(X[i], Y[i], Hh[i])])[0]
+        out[k] = (float(X[i]), float(Y[i]), float(Hh[i]), float(z))
+    return out, mean_h
+
+
+def print_height_markers(marks, mean_h):
+    if not marks:
+        return
+    names = {"max": "最高點", "min": "最低點", "avg": "平均高度點"}
+    print(f"\n========== 路徑高度 ==========")
+    for k in ("max", "min", "avg"):
+        x, y, h, z = marks[k]
+        extra = f"  (平均高度 {mean_h:.1f} mm，這是路徑上最接近平均的點)" if k == "avg" else ""
+        print(f"  {names[k]}：表面高 {h:6.1f} mm   X={x:.2f}, Y={y:.2f}, 塗膠 Z={z:.2f}{extra}")
+    print(f"  高低差 {marks['max'][2] - marks['min'][2]:.1f} mm")
+
+
+def draw_height_markers(img_disp, frame_shape, marks):
+    """在顯示用畫面 (已轉向、縮放) 上標出三個點 + 數值 (英文，OpenCV 畫不出中文)"""
+    if not marks:
+        return img_disp
+    H_, W_ = img_disp.shape[:2]
+    font, fs, th = cv2.FONT_HERSHEY_SIMPLEX, 0.5, 3          # th = put_text 的外框粗細
+    pts = {}
+    for k in ("max", "min", "avg"):
+        x, y, h, _ = marks[k]
+        pts[k] = disp_pt(arm_to_pixel(x, y, h), frame_shape)
+    taken = [(sx - 9, sy - 9, sx + 9, sy + 9) for sx, sy in pts.values()]   # 圓點本身也不能被字蓋到
+
+    def overlap(a, b):
+        return not (a[2] <= b[0] or b[2] <= a[0] or a[3] <= b[1] or b[3] <= a[1])
+
+    for k in ("max", "min", "avg"):
+        sx, sy = pts[k]
+        h = marks[k][2]
+        col, lab = HMARK_STYLE[k]
+        text = f"{lab} {h:.1f}"
+        (tw, tht), base = cv2.getTextSize(text, font, fs, th)
+        # 候選位置 (字的左下角)：右上、右下、左上、左下、正上、正下，再遠一點的同樣幾個
+        cands = []
+        for d in (10, 26, 44):
+            cands += [(sx + d, sy - d // 2), (sx + d, sy + tht + d // 2), (sx - d - tw, sy - d // 2),
+                      (sx - d - tw, sy + tht + d // 2), (sx - tw // 2, sy - d), (sx - tw // 2, sy + tht + d)]
+        best = None
+        for tx, ty in cands:
+            box = (tx - 2, ty - tht - 2, tx + tw + 2, ty + base + 2)
+            if box[0] < 0 or box[1] < 0 or box[2] > W_ or box[3] > H_:
+                continue
+            if not any(overlap(box, t) for t in taken):
+                best = (tx, ty, box)
+                break
+        if best is None:                                     # 都擋到：用第一個在畫面內的
+            tx, ty = cands[0]
+            tx, ty = min(max(tx, 0), W_ - tw), min(max(ty, tht), H_ - base)
+            best = (tx, ty, (tx - 2, ty - tht - 2, tx + tw + 2, ty + base + 2))
+        tx, ty, box = best
+        taken.append(box)
+        # 字離點比較遠 → 畫一條細線連回去
+        near = (min(max(sx, box[0]), box[2]), min(max(sy, box[1]), box[3]))
+        if abs(near[0] - sx) + abs(near[1] - sy) > 14:
+            cv2.line(img_disp, (sx, sy), near, col, 1, cv2.LINE_AA)
+        put_text(img_disp, text, (int(tx), int(ty)), col, fs)
+    for k in ("max", "min", "avg"):                          # 圓點最後畫 (在線和字上面)
+        cv2.circle(img_disp, pts[k], 8, (255, 255, 255), -1)
+        cv2.circle(img_disp, pts[k], 6, HMARK_STYLE[k][0], -1)
+    return img_disp
+
+
 class UserStop(Exception):
     """描邊時按了 STOP"""
 
@@ -2872,6 +3136,9 @@ def draw_with_track(arm, win, frame, path_px, path_arm, lift=0.0, title="GLUE"):
     try:
         draw_path(arm, path_arm, lift=lift, track=LiveTrack(arm, win, frame, path_px, path_arm, lift, title))
         return True
+    except ValueError as e:                     # 安全檢查擋下 (工件太高、Z 低於 Z_MIN…)：手臂還沒動，回預覽
+        print(f"\n⛔ 沒有執行：{e}")
+        return False
     except UserStop:
         print("\n⏹ 已按 STOP：手臂已停止")
         if ask("  y: 回 Home (先垂直抬起)   n: 留在原地 > ", ("y", "n"),
@@ -2905,6 +3172,10 @@ class LiveTrack:
                 col = height_color((path_h[i] + path_h[i + 1]) / 2, lo, hi) if path_h else (255, 0, 0)
                 cv2.line(base, path_px[i], path_px[i + 1], col, 2 * self.lt)
             cv2.circle(base, path_px[0], 6 * self.lt, (0, 255, 0), -1)
+        for k, (x, y, h, _) in (LAST_HMARKS or {}).items():      # 最高 / 最低 / 平均高度點
+            p = tuple(int(round(c)) for c in arm_to_pixel(x, y, h))
+            cv2.circle(base, p, 8 * self.lt, (255, 255, 255), -1)
+            cv2.circle(base, p, 6 * self.lt, HMARK_STYLE[k][0], -1)
         self.base = base
         # 規劃路徑的 TCP 3D 點 (跟 draw_path 用同一個 Z 算法)，判斷筆尖在不在路徑上
         zs = path_z(path_arm, lift) if path_arm else []
@@ -2955,7 +3226,8 @@ class LiveTrack:
         put_text(out, f"{self.title}  X {x:.1f}  Y {y:.1f}  Z {z:.1f}  (pen {z - Z_PAPER:+.1f} mm above board)"
                  + self.progress + ("  [on path]" if on_path else "  [moving]") + ("" if inside else "  [out of view]"),
                  (10, out.shape[0] - 10), (0, 255, 255))
-        put_text(out, "red = pen now, yellow = drawn on path", (10, 20))
+        put_text(out, "red = pen now, yellow = drawn on path" +
+                 ("   magenta MAX / cyan MIN / orange AVG height" if LAST_HMARKS else ""), (10, 20))
         show(self.win, out, [("STOP (Esc)", "esc", (0, 0, 200))])
         if poll_key(1) == 27:
             self._stop()
@@ -2971,7 +3243,7 @@ class LiveTrack:
 # 8. 主程式
 # ==========================================
 def main():
-    global CUR_HEIGHT, LOCKED_DEPTH, PATH_MODE, LAST_RUN
+    global CUR_HEIGHT, LOCKED_DEPTH, PATH_MODE, LAST_RUN, LAST_HMARKS
     arm = Arm()
     pipeline = rs.pipeline()
     start_camera(pipeline)
@@ -3163,6 +3435,13 @@ def main():
                     print(f"  {len(path_arm) - 1} 段 (含頭尾重疊 {GLUE_OVERLAP_MM} mm)，總長 {LAST_RIM.get('length', 0):.0f} mm"
                           + (f"，外緣往內 {RIM_WIDTH_MM / 2:.1f} mm" if RIM_WIDTH_MM else "，描外緣"))
                     print(f"  外框高度 {LAST_RIM['hmin']:.1f} ~ {LAST_RIM['hmax']:.1f} mm，深度有效 {LAST_RIM['valid']:.0%}")
+                    if LAST_HMAP and LAST_HMAP.get("rim_found"):
+                        rw = LAST_HMAP.get("rim_width")
+                        stat_s = {"mean": "平均", "median": "中位數", "max": "最高"}.get(RIM_BAND_STAT, RIM_BAND_STAT)
+                        print(f"  邊框掃描：{LAST_HMAP['rim_found']:.0%} 的點找到內側邊緣 (邊框寬約 {rw:.1f} mm)，"
+                              f"這些點的高度 = 外緣 ~ 內側邊緣的{stat_s}；其他點用附近中位數")
+                    elif RIM_SCAN:
+                        print("  邊框掃描：沒有找到內側邊緣 (實心工件)，高度用路徑附近的中位數")
                     for i, ((x, y, hh), z) in enumerate(zip(path_arm, zs), 1):
                         print(f"    點 {i:2d}: X={x:.2f}, Y={y:.2f}, Z={z:.2f}  (表面高 {hh:.1f} mm)")
                 elif PATH_MODE == "auto":
@@ -3193,7 +3472,11 @@ def main():
                 if not path_ok(path_arm):
                     print("⚠️ 路徑超出工作範圍，不執行")
                     continue
-                show(win, render(frame, cnts, sel, path_px, None, "LOCKED - answer below / in terminal", path_h))
+                LAST_HMARKS, mean_h = height_markers(path_arm)       # 最高 / 最低 / 平均高度點
+                print_height_markers(LAST_HMARKS, mean_h)
+                show(win, draw_height_markers(
+                    render(frame, cnts, sel, path_px, None, "LOCKED - answer below / in terminal", path_h),
+                    frame.shape, LAST_HMARKS))
                 cv2.waitKey(1)
                 go = ask(f"開始塗膠？ y: 開始   d: 空中試跑 (整條 +{DRY_RUN_LIFT_MM:.0f} mm，不碰工件)   n: 取消 > ",
                          ("y", "d", "n"), {"y": "Glue (y)", "d": "Dry run (d)", "n": "Cancel (n)"})
