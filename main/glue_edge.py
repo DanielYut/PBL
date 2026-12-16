@@ -58,7 +58,7 @@ ARM_PORT = 502
 UNIT_ID = 2
 
 # 拍照位置 (Home)：pts_pixel 是在這裡量的，改了要重量
-X_HOME, Y_HOME, Z_HOME = 357.206, -29.763, 729.799
+X_HOME, Y_HOME, Z_HOME = 301.803, -29.763, 729.799
 RX_HOME, RY_HOME, RZ_HOME = -179.260, 1.185, -105.234
 
 # --- 高度 (TCP 的 Z) ---
@@ -88,7 +88,7 @@ HEIGHT_MAX_MM = 150.0       # 量到超過這個高度 → 當作量錯
 SIDE_WALL_FIX = True        # 工件不在相機正下方時，輪廓會多包到「側面」→ 依高度和每個點的位置算透視，只留頂面
 SIDE_WALL_MIN_PX = 1.0      # 最寬的側面小於幾 px (640x480 基準) 就不處理 (工件在正下方附近)
 SIDE_WALL_DEPTH_RATIO = 0.2  # 要拿掉的那條要比頂面深「高度 × 這個比例」以上才算側面，否則不動
-DRAW_OFFSET_PX = 0.0    # 路徑往外 (+) / 往內 (-) 偏幾 px (在影像上沿邊緣法線移，每個邊都一樣)。-2 = 每邊內縮 2 px；0 = 不內縮
+DRAW_OFFSET_PX = -1.5    # 路徑往外 (+) / 往內 (-) 偏幾 px (在影像上沿邊緣法線移，每個邊都一樣)。-2 = 每邊內縮 2 px；0 = 不內縮
 DRAW_OFFSET_MM = 0    # 另外再偏幾 mm (在手臂座標沿法線移)，跟上面的 px 會相加。0 = 不用
 
 # --- 路徑方式 ---
@@ -111,8 +111,10 @@ VERTEX_MAX = 12             # 頂點超過幾個 → 當作曲線 → 改用 edg
 # --- 3D 外框 (PATH_MODE = "auto" 有深度時) ---
 # 做法：深度 → 每個像素的 3D 點 (用自己的高度做視差修正) → 投影到手臂 XY 的方格，每格取最高
 #       = 「正上方看下去的高度圖」(沒有透視、側面自動疊在外框上)。外輪廓 = 工件外框，Z = 外框附近最高點
-RIM_WIDTH_MM = 0.0          # 往內縮多少再描：0 = 描外緣 (實心工件，例如楔形塊)；
-                            # 空心工件描邊框中線 → 填邊框寬度 (例如零件盒 4.0，會往內縮一半)
+RIM_WIDTH_MM = "auto"       # 往內縮多少再描 (會往內縮「一半」= 描在邊框中線)：
+                            #   "auto" = 自動：邊框掃描找到內側邊緣 (托盤、零件盒) → 用量到的邊框寬；實心工件 → 0 描外緣
+                            #   數字 = 手動指定邊框寬 (例如零件盒 4.0)；0 = 一律描外緣
+RIM_WIDTH_AUTO_MAX_MM = 12.0  # 自動量到的邊框寬超過這個 → 當作量錯，用這個值
 RIM_GRID_MM = 1.0           # 高度圖方格大小 (mm)
 RIM_NEIGH_MM = 1.0          # 外框每一點取「附近幾 mm 內最高」當 Z (太大 → 斜面低邊會量太高；合成測試 1.0 偏高約 0.8 mm)
 RIM_MIN_H_MM = 2.0          # 比板面高幾 mm 以上才算工件 (濾掉板面雜訊；太低的薄邊會被切掉)
@@ -157,7 +159,7 @@ DISPLAY_SCALE = 0.5         # 監控視窗縮放 (1280x720 → 640x360)；只影
 DISPLAY_ROTATE_180 = True   # 相機畫面跟實際看到的上下左右相反 → 轉 180° 顯示 (只影響顯示，不影響計算)
 
 # --- ArUco 定位 (畫之前先讓筆尖到 4 個角的 Marker 中心，確認位置準不準) ---
-Z_PAPER = 474.864        # 筆尖碰到「白板板面」時的 Z (換筆尖後示教器實測；換板子 / 筆要重量)
+Z_PAPER = 532.363        # 筆尖碰到「白板板面」時的 Z (換筆尖後示教器實測；換板子 / 筆要重量)
                         # ※ 高度只用這裡 (或 Z_DRAW) 的值，校正不會改 Z
 ARUCO_HOVER_MM = 10.0   # 停在 Marker 上方幾 mm
 ARUCO_DICT = cv2.aruco.DICT_5X5_50
@@ -305,22 +307,52 @@ PX_SCALE = 1.0                   # 目前 fx / FX_REF，開相機後設定
 CAM_CENTER_PX = (318.7, 246.8)   # 相機光軸在畫面上的位置 (開相機後由內參 ppx, ppy 覆蓋)
 CAM_HEIGHT_MM = 445.0            # 相機到紙面距離 (由 Marker 大小估算；AUTO_CAM_HEIGHT 時會用深度量到的值蓋掉)
 AUTO_CAM_HEIGHT = True           # True = 用深度量：板面平面在光軸中心的深度 = 相機到板面距離
+AUTO_CAM_CENTER = True           # True = 透視修正的縮放中心改用「相機正下方的點」(相機沒正對板面時，高的工件才不會整個偏)
+CAM_PP = None                    # 相機內參：光軸中心 (px)、焦距 fx / fy (開相機時存)
+CAM_FX = CAM_FY = None
+_CAM_C_PRINTED = None
                                  # (工件越高、離畫面中心越遠，這個值不準 → XY 偏越多)
 _CAM_H_PRINTED = None            # 上次印出的相機高度 (變動大才再印)
 
 
 def update_cam_height(plane, locked=False):
-    """用板面平面更新 CAM_HEIGHT_MM。鎖定 (多張中位數的深度) 時直接用；預覽時慢慢跟 (去單張雜訊)"""
-    global CAM_HEIGHT_MM, _CAM_H_PRINTED
+    """
+    用板面平面更新透視修正用的兩個值 (鎖定 = 多張中位數的深度時直接用；預覽時慢慢跟，去單張雜訊)：
+      CAM_HEIGHT_MM：相機到板面的「垂直」距離
+      CAM_CENTER_PX：相機「正下方」那一點在畫面上的位置 (AUTO_CAM_CENTER)
+    相機沒有正對板面時 (例如斜 3°)，越高的點不是往光軸中心縮，而是往正下方那一點縮；
+    用光軸中心的話，高的工件會整個往同一方向偏 (偏移量跟高度成正比)
+    推導：板面 n·X = k，X = Z·((u-cx)/fx, (v-cy)/fy, 1) → 1/Z = a·u + b·v + c，a = nx/(fx·k)、b = ny/(fy·k)
+          正下方的點 = 沿 n 方向的像素 → u = cx + fx²·a·Zc、v = cy + fy²·b·Zc (Zc = 光軸中心的板面深度)
+    """
+    global CAM_HEIGHT_MM, CAM_CENTER_PX, _CAM_H_PRINTED, _CAM_C_PRINTED
     if not AUTO_CAM_HEIGHT:
         return
-    d = float(plane(CAM_CENTER_PX[0], CAM_CENTER_PX[1]))
-    if not 250.0 < d < 900.0:
+    cx, cy = CAM_PP if CAM_PP else CAM_CENTER_PX
+    zc = float(plane(cx, cy))
+    if not 250.0 < zc < 900.0:
         return
-    CAM_HEIGHT_MM = d if (locked or _CAM_H_PRINTED is None) else 0.8 * CAM_HEIGHT_MM + 0.2 * d
+    height, center = zc, (cx, cy)
+    coef = getattr(plane, "coef", None)
+    if coef is not None and CAM_FX:
+        a, b, _ = coef
+        tx, ty = a * CAM_FX * zc, b * CAM_FY * zc          # 板面法線 ∝ (tx, ty, 1)
+        height = zc / math.sqrt(1.0 + tx * tx + ty * ty)   # 垂直距離
+        nadir = (cx + CAM_FX * tx, cy + CAM_FY * ty)
+        if AUTO_CAM_CENTER and abs(nadir[0] - cx) < CALIB_SIZE_NOW[0] and abs(nadir[1] - cy) < CALIB_SIZE_NOW[1]:
+            center = nadir
+    first = locked or _CAM_H_PRINTED is None
+    CAM_HEIGHT_MM = height if first else 0.8 * CAM_HEIGHT_MM + 0.2 * height
+    CAM_CENTER_PX = center if first else (0.8 * CAM_CENTER_PX[0] + 0.2 * center[0],
+                                           0.8 * CAM_CENTER_PX[1] + 0.2 * center[1])
     if _CAM_H_PRINTED is None or abs(CAM_HEIGHT_MM - _CAM_H_PRINTED) > 2.0:
         print(f"  📷 相機到板面 {CAM_HEIGHT_MM:.1f} mm (深度量的，用來修正高的點的透視)")
         _CAM_H_PRINTED = CAM_HEIGHT_MM
+    if AUTO_CAM_CENTER and (_CAM_C_PRINTED is None or math.dist(CAM_CENTER_PX, _CAM_C_PRINTED) > 5.0):
+        tilt = math.degrees(math.acos(min(1.0, height / zc)))
+        print(f"  📷 相機正下方在畫面 ({CAM_CENTER_PX[0]:.0f}, {CAM_CENTER_PX[1]:.0f}) px "
+              f"(光軸中心 ({cx:.0f}, {cy:.0f})，相機傾斜約 {tilt:.1f}°)")
+        _CAM_C_PRINTED = CAM_CENTER_PX
 
 
 def pixel_to_arm(u, v, height_mm=0.0):
@@ -1032,7 +1064,9 @@ def board_plane(cnt, shape, depth):
         if ok.sum() < 100:
             return None
     a, b, c = coef
-    return lambda u, v: 1.0 / (a * u + b * v + c)
+    f = lambda u, v: 1.0 / (a * u + b * v + c)
+    f.coef = (float(a), float(b), float(c))          # 1/深度 = a·u + b·v + c (update_cam_height 算傾斜用)
+    return f
 
 
 def heightmap_outline(cnt, shape):
@@ -1266,6 +1300,20 @@ def _loop_resample(pts, step):
     return np.array(out)
 
 
+def rim_width_for_path(xy):
+    """要往內縮的邊框寬 (mm)：RIM_WIDTH_MM 是數字 → 直接用；"auto" → 沿外框做邊框掃描，
+    夠多點找到內側邊緣 (空心工件) → 量到的寬度中位數；否則 (實心工件) → 0"""
+    if RIM_WIDTH_MM != "auto":
+        return float(RIM_WIDTH_MM or 0.0)
+    if not LAST_HMAP:
+        return 0.0
+    _, widths = rim_scan(xy, xy)
+    found = np.isfinite(widths)
+    if found.mean() < RIM_MIN_FOUND:
+        return 0.0
+    return float(min(np.median(widths[found]), RIM_WIDTH_AUTO_MAX_MM))
+
+
 def make_path_3d(cnt, shape):
     """
     auto 模式 (有深度)：俯視高度圖外框 → 路徑
@@ -1281,7 +1329,10 @@ def make_path_3d(cnt, shape):
     if r is None:
         return None
     xy, h_out, ratio = r
-    shift = -RIM_WIDTH_MM / 2.0 + DRAW_OFFSET_MM + DRAW_OFFSET_PX * MM_PER_PX     # + 往外 / - 往內 (mm)
+    rim_w = rim_width_for_path(xy)
+    # + 往外 / - 往內 (mm)。有邊框 → 對準邊框中線，DRAW_OFFSET_PX 不再疊加 (邊框只有幾 mm 寬，再內縮會掉進裡面)；
+    # 要微調用 DRAW_OFFSET_MM
+    shift = -rim_w / 2.0 + DRAW_OFFSET_MM + (0.0 if rim_w else DRAW_OFFSET_PX * MM_PER_PX)
 
     # 形狀：多邊形? (find_vertices 用 px 為單位的參數 → 外框換成「板面 px」再找)
     loop = None
@@ -1342,7 +1393,8 @@ def make_path_3d(cnt, shape):
     pts3 = pts3[merge_straight(pts3, tol)]
 
     LAST_RIM = {"hmin": float(h_out.min()), "hmax": float(h_out.max()), "hmed": hmed, "spread": spread,
-                "flat": flat, "valid": ratio, "segments": len(pts3) - 1, "length": total}
+                "flat": flat, "valid": ratio, "segments": len(pts3) - 1, "length": total,
+                "rim_w": rim_w, "shift": shift}
     arm = [(float(x), float(y), float(z)) for x, y, z in pts3]
     px = [tuple(int(round(c)) for c in arm_to_pixel(x, y, z)) for x, y, z in arm]
     return px, arm
@@ -2500,11 +2552,21 @@ FLAT_SLOPE_DEG = 3.0        # 頂面斜角小於幾度算平的
 VERIFY_STEP_MM = 1.0        # 沿路徑每幾 mm 量一次
 VERIFY_HALF_MM = 8.0        # 橫切面往兩側各量幾 mm (要比偏差 + 半個線寬大)
 VERIFY_RES_MM = 0.25        # 橫切面取樣間距
-VERIFY_DIFF = 30            # 描完比描之前暗多少 (灰階) 算墨跡
+VERIFY_DIFF = 25            # 描完比描之前暗多少算墨跡 (B、G、R 任一通道變暗最多的量；彩色筆在彩色工件上也認得到)
 VERIFY_OK_MM, VERIFY_WARN_MM = 1.0, 2.0     # 上色：綠 < 1 mm、黃 < 2 mm、紅
 VERIFY_BIAS_MIN_MM = 0.3    # 整體偏移超過這個才建議修正筆尖偏移
 LAST_GEOM = None            # 上一次量的幾何資訊
 LAST_RUN = None             # 上一次描邊 {"before", "path_arm", "geom", "mode"}，v 重新驗證用
+
+# --- 偏移量分析 (每次驗證多存一份資料，給 offset_analysis.py 離線分析；不影響描邊 / 驗證本身) ---
+OFFSET_LOG = os.path.join(QUALITY_DIR, "offset_log.csv")   # 每次驗證一列：偏移 + 當時的筆尖偏移 / 標定 / 相機參數 + 有效與否
+PEN_NAME = "spring"         # 現在用的筆 (分析時分組用；換筆就改這個名字)
+SCENE_BAND_MM = 10.0        # 路徑兩側幾 mm 內是墨跡區，不算「畫面變動」
+SCENE_ROI_MM = 40.0         # 只看路徑外圍幾 mm 內 (工件附近) 的變動
+SCENE_CHANGE_MAX = 0.10     # 工件附近 (墨跡區以外) 變動的像素比例超過這個 → 有手 / 東西入鏡 → 這次不列入分析
+SCENE_SHIFT_MAX_MM = 0.5    # 描之前 / 之後工件整個位移超過幾 mm → 工件被推動 → 不列入分析
+SCENE_BRIGHT_MAX = 10.0     # 描之前 / 之後亮度差超過這個 (灰階) → 曝光變了 → 不列入分析
+SCENE_MIN_COVERAGE = 0.3    # 墨跡覆蓋率低於這個 → 偏移量不可靠 → 不列入分析
 
 
 def arms_to_pixels(x, y, h):
@@ -2697,9 +2759,10 @@ def verify_drawing(before, after, path_arm, overlap_mm=None):
     QY = py[:, None] + offs[None, :] * nrm[:, 1:]
     U, V = arms_to_pixels(QX, QY, np.repeat(ph[:, None], len(offs), axis=1))
     k = (kpx(3), kpx(3))
-    g0 = cv2.GaussianBlur(cv2.cvtColor(before, cv2.COLOR_BGR2GRAY), k, 0).astype(np.float32)
-    g1 = cv2.GaussianBlur(cv2.cvtColor(after, cv2.COLOR_BGR2GRAY), k, 0).astype(np.float32)
-    dark = np.clip(g0 - g1, 0, 255).astype(np.float32)
+    # 墨跡 = B、G、R 三個通道裡「變暗最多」的那個 (不用灰階：紅筆畫在藍色上，藍降紅升，灰階幾乎不變)
+    g0 = cv2.GaussianBlur(before, k, 0).astype(np.float32)
+    g1 = cv2.GaussianBlur(after, k, 0).astype(np.float32)
+    dark = np.clip(g0 - g1, 0, 255).max(axis=2).astype(np.float32)
     samp = cv2.remap(dark, U.astype(np.float32), V.astype(np.float32), cv2.INTER_LINEAR,
                      borderMode=cv2.BORDER_CONSTANT, borderValue=0)
 
@@ -2805,6 +2868,86 @@ def log_run(res, geo, mode):
         w.writerow({k: (f"{v:.3f}" if isinstance(v, float) else v) for k, v in row.items()})
 
 
+def scene_check(before, after, path_arm, coverage=None):
+    """
+    偏移量分析用：這次的描之前 / 之後照片能不能拿來算偏移
+      change  工件附近 (路徑墨跡區以外) 灰階變超過 30 的像素比例 → 手 / 袖子 / 東西入鏡
+      shift   工件附近整塊影像的位移 (相位相關) → 工件被筆推動 / 被移走
+      bright  亮度差 (中位數) → 自動曝光變了
+    回傳 dict (含 valid、reasons)
+    """
+    pts = np.array([[p[0], p[1], p[2] if len(p) > 2 else 0.0] for p in path_arm], float)
+    u, v = arms_to_pixels(pts[:, 0], pts[:, 1], pts[:, 2])
+    poly = np.round(np.column_stack([u, v])).astype(np.int32)
+    H_, W_ = before.shape[:2]
+    band = np.zeros((H_, W_), np.uint8)
+    cv2.polylines(band, [poly], True, 255, int(2 * SCENE_BAND_MM / MM_PER_PX) + 1)
+    x, y, w, h = cv2.boundingRect(poly)
+    m = int(SCENE_ROI_MM / MM_PER_PX)
+    ys, xs = slice(max(y - m, 0), min(y + h + m, H_)), slice(max(x - m, 0), min(x + w + m, W_))
+    g0 = cv2.GaussianBlur(cv2.cvtColor(before, cv2.COLOR_BGR2GRAY), (5, 5), 0).astype(np.float32)
+    g1 = cv2.GaussianBlur(cv2.cvtColor(after, cv2.COLOR_BGR2GRAY), (5, 5), 0).astype(np.float32)
+    roi = np.zeros((H_, W_), bool)
+    roi[ys, xs] = True
+    sel = roi & (band == 0)
+    if not sel.any():
+        return {"valid": False, "reasons": ["路徑超出畫面"], "change": None, "shift_mm": None, "bright": None}
+    change = float((np.abs(g1 - g0)[sel] > 30).mean())
+    bright = float(np.median(g1[sel]) - np.median(g0[sel]))
+    c0, c1 = g0[ys, xs], g1[ys, xs]
+    (du, dv), resp = cv2.phaseCorrelate(c0, c1, cv2.createHanningWindow(c0.shape[::-1], cv2.CV_32F))
+    shift = float(math.hypot(du, dv) * MM_PER_PX)
+    reasons = []
+    if change > SCENE_CHANGE_MAX:
+        reasons.append(f"工件附近有東西入鏡 ({change:.0%})")
+    if shift > SCENE_SHIFT_MAX_MM:
+        reasons.append(f"工件被移動 {shift:.1f} mm")
+    if abs(bright) > SCENE_BRIGHT_MAX:
+        reasons.append(f"亮度變了 {bright:+.0f}")
+    if coverage is not None and coverage < SCENE_MIN_COVERAGE:
+        reasons.append(f"墨跡覆蓋率太低 ({coverage:.0%})")
+    return {"valid": not reasons, "reasons": reasons, "change": change, "shift_mm": shift,
+            "shift_px": [float(du), float(dv)], "shift_resp": float(resp), "bright": bright}
+
+
+def save_offset_record(folder, res, det, run, scene):
+    """偏移量分析用：存每個取樣點的偏差 (detail.npz)、當時的參數 (meta.json)，並加一列到 offset_log.csv"""
+    import csv
+    np.savez_compressed(os.path.join(folder, "detail.npz"),
+                        **{k: np.asarray(det[k], float) for k in ("x", "y", "h", "nrm", "off", "width")})
+    try:
+        with open(CALIB_PATH, encoding="utf-8") as fp:
+            calib_saved = json.load(fp).get("saved_at", "")
+    except Exception:
+        calib_saved = ""
+    pts = np.array([[p[0], p[1]] for p in run["path_arm"]], float)
+    nadir = pixel_to_arm(CAM_CENTER_PX[0], CAM_CENTER_PX[1], 0.0)
+    meta = {"time": res["time"], "pen": PEN_NAME, "tool_offset": [TOOL_OFFSET_X, TOOL_OFFSET_Y],
+            "calib_saved_at": calib_saved, "cam_center_px": list(map(float, CAM_CENTER_PX)),
+            "cam_height_mm": float(CAM_HEIGHT_MM), "nadir_arm": [float(nadir[0]), float(nadir[1])],
+            "mm_per_px": float(MM_PER_PX), "verify_diff": VERIFY_DIFF, "mode": run.get("mode"),
+            "speed_pct": RL_SPEED_GLUE if USE_RL_PATH else SPEED_GLUE, "pen_press_mm": PEN_PRESS_MM,
+            "ccw": bool(_poly_area(pts) > 0), "scene": scene}
+    with open(os.path.join(folder, "meta.json"), "w", encoding="utf-8") as fp:
+        json.dump(meta, fp, ensure_ascii=False, indent=2)
+    hs = np.asarray(det["h"], float)
+    row = {"time": res["time"], "folder": os.path.basename(folder), "valid": int(scene["valid"]),
+           "reasons": "; ".join(scene["reasons"]), "pen": PEN_NAME, "coverage": res.get("coverage"),
+           "bias_x_mm": res.get("bias_x_mm"), "bias_y_mm": res.get("bias_y_mm"),
+           "mean_signed_mm": res.get("mean_signed_mm"), "rms_after_bias_mm": res.get("rms_after_bias_mm"),
+           "tool_offset_x": TOOL_OFFSET_X, "tool_offset_y": TOOL_OFFSET_Y, "calib_saved_at": calib_saved,
+           "path_cx": float(pts[:, 0].mean()), "path_cy": float(pts[:, 1].mean()), "h_mean": float(hs.mean()),
+           "ccw": int(meta["ccw"]), "speed_pct": meta["speed_pct"], "pen_press_mm": PEN_PRESS_MM,
+           "cam_height_mm": float(CAM_HEIGHT_MM), "scene_change": scene["change"],
+           "scene_shift_mm": scene["shift_mm"], "scene_bright": scene["bright"]}
+    new = not os.path.exists(OFFSET_LOG)
+    with open(OFFSET_LOG, "a", newline="", encoding="utf-8-sig") as fp:
+        w = csv.DictWriter(fp, fieldnames=list(row))
+        if new:
+            w.writeheader()
+        w.writerow({k: (f"{v:.3f}" if isinstance(v, float) else v) for k, v in row.items()})
+
+
 def run_verify(pipeline, win, run):
     """描完 (手臂已回 Home)：拍照 → 驗證 → 存檔 → 有整體偏移就問要不要修正筆尖偏移"""
     global TOOL_OFFSET_X, TOOL_OFFSET_Y
@@ -2823,6 +2966,13 @@ def run_verify(pipeline, win, run):
                    "path_arm": [list(p) for p in run["path_arm"]]}, fp, ensure_ascii=False, indent=2)
     log_run(res, run.get("geom"), run.get("mode"))
     print(f"  💾 已存到 {folder} (並加一列到 {QUALITY_LOG})")
+    try:                                                    # 偏移量分析資料 (出錯也不影響原本流程)
+        scene = scene_check(run["before"], after, run["path_arm"], res.get("coverage"))
+        save_offset_record(folder, res, det, run, scene)
+        print("  📊 偏移分析：這次資料有效" if scene["valid"] else
+              f"  📊 偏移分析：這次不列入 ({'；'.join(scene['reasons'])})，偏移數字可能不準")
+    except Exception as e:
+        print(f"  ⚠️ 偏移分析資料沒存成功：{e}")
     if "bias_x_mm" in res and math.hypot(res["bias_x_mm"], res["bias_y_mm"]) >= VERIFY_BIAS_MIN_MM:
         nx_, ny_ = TOOL_OFFSET_X - res["bias_x_mm"], TOOL_OFFSET_Y - res["bias_y_mm"]
         if ask(f"  整體偏了 X {res['bias_x_mm']:+.2f}, Y {res['bias_y_mm']:+.2f} mm。要修正筆尖偏移嗎？"
@@ -2853,7 +3003,8 @@ def dot_at(arm, x, y):
 CAM_CFG = None      # main() 開相機時存起來，斷流時用來重新啟動
 DEPTH_ON = False    # 深度串流有開成功
 ALIGN = None        # 深度對齊到彩色 (同一個像素 = 同一個點)
-DEPTH_SCALE = 0.001 # 深度單位 → 公尺
+DEPTH_SCALE = 0.001 # 深度單位 → 公尺 (開相機後讀相機實際的值)
+DEPTH_UNITS_M = 0.0001  # 要求相機用的深度單位 (公尺)：0.0001 = 0.1 mm 一格 (預設 0.001 = 1 mm，高度只有整數 mm)
 LAST_DEPTH = None   # 最近一次 grab 的深度圖 (mm，float32，0 = 量不到)
 
 
@@ -2896,17 +3047,24 @@ def start_camera(pipeline):
     開相機 (彩色；AUTO_HEIGHT 時加開深度)，印出 USB 版本 (USB 2.x 頻寬不夠，容易 Frame didn't arrive)
     深度開不起來 → 只用彩色，高度改用 OBJ_HEIGHT_MM
     """
-    global CAM_CFG, DEPTH_ON, ALIGN, DEPTH_SCALE, CAM_CENTER_PX, CALIB_SIZE_NOW
+    global CAM_CFG, DEPTH_ON, ALIGN, DEPTH_SCALE, CAM_CENTER_PX, CALIB_SIZE_NOW, CAM_PP, CAM_FX, CAM_FY
     profile = None
     if AUTO_HEIGHT:
         cfg = rs.config()
         cfg.enable_stream(rs.stream.color, CAM_W, CAM_H, rs.format.bgr8, 30)
         cfg.enable_stream(rs.stream.depth, DEPTH_W, DEPTH_H, rs.format.z16, 30)
+        try:                                           # 開串流前改深度單位 (有些韌體串流中不准改)
+            # 預設 1 mm 一格 → 高度只有整數 mm；改 0.1 mm 一格 (最遠 6.5 m，夠用)
+            cfg.resolve(rs.pipeline_wrapper(pipeline)).get_device().first_depth_sensor() \
+                .set_option(rs.option.depth_units, DEPTH_UNITS_M)
+        except Exception as e:
+            print(f"⚠️ 深度單位改不了 ({e})，維持預設 (1 mm 一格)")
         try:
             profile = pipeline.start(cfg)
             DEPTH_ON = True
             ALIGN = rs.align(rs.stream.color)
             DEPTH_SCALE = profile.get_device().first_depth_sensor().get_depth_scale()
+            print(f"📏 深度單位 {DEPTH_SCALE * 1000:.2f} mm")
             print("📏 深度已開啟：自動量工件高度")
         except Exception as e:
             print(f"⚠️ 深度開不起來 ({e})，只用彩色，工件高度用 OBJ_HEIGHT_MM = {OBJ_HEIGHT_MM}")
@@ -2919,6 +3077,7 @@ def start_camera(pipeline):
     # 內參：光軸中心 (高度視差修正用) + 焦距 (px 參數換算用)
     intr = profile.get_stream(rs.stream.color).as_video_stream_profile().get_intrinsics()
     CAM_CENTER_PX = (intr.ppx, intr.ppy)
+    CAM_PP, CAM_FX, CAM_FY = (intr.ppx, intr.ppy), intr.fx, intr.fy   # 算「相機正下方的點」用
     CALIB_SIZE_NOW = (intr.width, intr.height)
     apply_px_scale(intr.fx / FX_REF)
     print(f"📷 彩色 {intr.width}x{intr.height}" + (f"、深度 {DEPTH_W}x{DEPTH_H} (對齊到彩色)" if DEPTH_ON else "") +
@@ -3433,7 +3592,10 @@ def main():
                               if LAST_RIM.get("flat") else f"3D (高低差 {LAST_RIM['spread']:.1f} mm，每點自己的 Z)")
                     print(f"  自動判斷：{shape_s}，{surf_s}" + ("，畫在板面" if DRAW_SURFACE != "top" else ""))
                     print(f"  {len(path_arm) - 1} 段 (含頭尾重疊 {GLUE_OVERLAP_MM} mm)，總長 {LAST_RIM.get('length', 0):.0f} mm"
-                          + (f"，外緣往內 {RIM_WIDTH_MM / 2:.1f} mm" if RIM_WIDTH_MM else "，描外緣"))
+                          + (f"，描邊框中線 (邊框寬 {LAST_RIM['rim_w']:.1f} mm"
+                             f"{' 自動量' if RIM_WIDTH_MM == 'auto' else ''}，外緣往內 {LAST_RIM['rim_w'] / 2:.1f} mm)"
+                             if LAST_RIM.get("rim_w") else "，描外緣")
+                          + f"，總偏移 {LAST_RIM.get('shift', 0):+.1f} mm (+ 往外 / - 往內)")
                     print(f"  外框高度 {LAST_RIM['hmin']:.1f} ~ {LAST_RIM['hmax']:.1f} mm，深度有效 {LAST_RIM['valid']:.0%}")
                     if LAST_HMAP and LAST_HMAP.get("rim_found"):
                         rw = LAST_HMAP.get("rim_width")
